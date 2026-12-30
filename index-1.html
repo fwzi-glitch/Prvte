@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050609">
+<title>Growing Tulips</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap">
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#eee}
+body{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+canvas{width:100vw;height:100vh;display:block;touch-action:none;cursor:grab}
+.top{position:fixed;top:max(18px,env(safe-area-inset-top));left:20px;right:20px;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
+.brand{font-size:11px;letter-spacing:.16em;color:#c9c2c8}.status{font-size:10px;color:#d69bb0}
+.bottom{position:fixed;left:20px;right:20px;bottom:max(22px,env(safe-area-inset-bottom));}
+.stats{font-size:11px;color:#c8c3c8;letter-spacing:.02em}.track{height:2px;background:#29252a;margin-top:10px}.progress{height:100%;width:0;background:#df8eaa;box-shadow:0 0 12px #df8eaa}
+.controls{position:fixed;right:18px;top:58px;display:flex;gap:7px}
+button{background:#15151b;border:1px solid #45404a;color:#eee;border-radius:22px;padding:8px 12px;font:11px inherit;font-family:inherit}
+.controls,.bottom{display:none}
+#msg{position:fixed;left:16px;right:16px;bottom:calc(6vh + env(safe-area-inset-bottom));text-align:center;white-space:pre-line;font-size:15px;line-height:1.8;color:#f2c4d3;pointer-events:none}
+#msg{font-family:'Great Vibes',cursive;font-size:clamp(28px,8.5vw,42px);color:#ffd9e6;opacity:0;filter:blur(12px);transform:translateY(16px);text-shadow:0 0 12px rgba(236,130,170,.7);transition:opacity 2.8s ease,filter 2.8s ease,transform 2.8s ease}
+#msg.show{opacity:1;filter:blur(0);transform:none;animation:glow 3.5s ease-in-out 2.8s infinite}
+@keyframes glow{50%{text-shadow:0 0 24px rgba(255,150,190,1)}}
+#msg{display:none}
+#intro{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;transition:opacity .9s ease}
+#intro.go{opacity:0;pointer-events:none}
+#hello{animation:float 5s ease-in-out infinite}
+#start{position:relative;border:0;padding:6px 18px;cursor:pointer;background:linear-gradient(120deg,#5a1f37,#a8456d,#6d3b7d,#a8456d,#5a1f37);background-size:300% 100%;animation:flow 6s linear infinite,blob 7s ease-in-out infinite,float 4s ease-in-out infinite;box-shadow:0 0 34px rgba(223,142,170,.45);-webkit-tap-highlight-color:transparent}
+#start canvas{display:block}
+@keyframes flow{to{background-position:300% 0}}
+@keyframes blob{0%,100%{border-radius:60% 40% 55% 45%/55% 60% 40% 45%}33%{border-radius:42% 58% 40% 60%/62% 42% 58% 38%}66%{border-radius:55% 45% 62% 38%/40% 55% 45% 60%}}
+@keyframes float{0%,100%{translate:0 0}50%{translate:0 -9px}}
+.bit{position:fixed;z-index:6;pointer-events:none;font:bold 11px monospace}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="msg"></div>
+<div id="intro"><div id="hello"></div><button id="start" aria-label="Tap here"></button></div>
+<div class="top"><div class="brand">FOR NONY</div><div class="status" id="state" hidden></div></div>
+<div class="controls"><button id="toggle">Ⅱ Jeda</button><button id="again">↻ Ulangi</button></div>
+<div class="bottom"><div class="stats" id="stats">preparing the bouquet · 0 / 15 tulips</div><div class="track"><div class="progress" id="progress"></div></div></div>
+<script>
+const $=s=>document.querySelector(s),canvas=$('#scene'),c=canvas.getContext('2d');
+const palette=['#e99ab3','#d77d9b','#c3a0d4','#e7ca69','#d9785b','#eee7db','#a99acb','#d99aaf','#c5b75d'];
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)),smooth=t=>{t=clamp(t);return t*t*(3-2*t)},ease=t=>1-Math.pow(1-clamp(t),3);
+const add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const norm=a=>{const l=Math.hypot(...a)||1;return[a[0]/l,a[1]/l,a[2]/l]};
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const P_='#d9829e',Y='#d8bd45',U='#a78ad0',W='#e6e0d2',O='#d8704a';
+const flowers=[[385,430,P_],[455,465,Y],[530,475,U],[285,460,W],[292,545,Y],[372,555,U],[462,545,W],[540,560,O],[592,578,P_],[338,662,O],[432,645,P_],[530,658,Y],[455,728,U],[345,465,P_],[250,500,W]]
+.map(([px,py,col],i)=>({x:(px-398)/1.3,y:(820-py)/1.3,z:(py-560)*.22,color:rgb(col),size:38+(i%3)*2,delay:i*.4,phase:i*1.73}));
+const blossoms=[[215,535],[242,562],[225,610],[268,625],[352,710],[385,718],[540,685],[575,668],[350,455]].map(([px,py])=>[(px-398)/1.3,(820-py)/1.3,(py-640)*.22-22]);
+const cv=()=>document.createElement('canvas'),low=cv(),mask=cv(),g=low.getContext('2d');
+let w,h,k,elapsed=0,paused=false,last=0,spin=0,userYaw=0,userPitch=.08,drag=null,faces=[],cam;
+const CW=3.6,CH=4.6;
+// ubah pesan di sini (\n = baris baru)
+const MSG='For Nony Salsabila Briliant';
+// nama dirangkai dari butiran huruf, sama seperti bunganya
+let tag=null;
+function mosaic(lines,W,H){
+ const d=Math.min(devicePixelRatio||1,2),src=cv(),a=src.getContext('2d',{willReadFrequently:true});
+ src.width=W;src.height=H;a.textAlign='center';a.textBaseline='middle';a.lineWidth=.7;
+ for(const[t,z,y]of lines){a.fillStyle=a.strokeStyle='#fff';a.font=z+"px 'Great Vibes',cursive";a.strokeText(t,W/2,y,W-10);a.fillText(t,W/2,y,W-10)}
+ const data=a.getImageData(0,0,W,H).data,out=cv(),o=out.getContext('2d');
+ out.width=W*d;out.height=H*d;out.style.width=W+'px';out.style.height=H+'px';o.scale(d,d);o.font='bold 3px monospace';o.textBaseline='top';
+ const cells=[];for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2){const j=((y+1)*W+x+1)*4;if(data[j+3]>60)cells.push([x,y,data[j],data[j+1],data[j+2]])}
+ o.fillStyle='rgba(20,5,12,.75)';for(const[x,y]of cells)o.fillRect(x-2,y-2,6,6);
+ cells.forEach(([x,y,r,g2,bl],i)=>{const white=r>240&&g2>240&&bl>240;o.fillStyle=white?(i%3?'#ffd6e5':'#ff9fc2'):`rgb(${r},${g2},${bl})`;o.fillRect(x,y,1.8,1.8);
+  if(white){o.fillStyle='rgba(255,255,255,.7)';o.fillText('love'[i%4],x,y-.5)}});
+ return{img:out,W,H};
+}
+function makeTag(){
+ return mosaic([['For Nony',44,28],['Salsabila Briliant \u{1F639}',36,76]],Math.min(w-10,370),108);
+}
+function intro(){
+ $('#hello').replaceChildren(mosaic([['For Nony',62,44]],Math.min(innerWidth-20,300),92).img);
+ $('#start').replaceChildren(mosaic([['Tap here',36,28]],170,56).img);
+}
+function setup(){
+ tag=null;
+ const d=Math.min(devicePixelRatio||1,2);w=innerWidth;h=innerHeight;k=Math.min(w/390,h/540);
+ canvas.width=mask.width=w*d;canvas.height=mask.height=h*d;c.setTransform(d,0,0,d,0,0);
+ low.width=Math.ceil(w/CW);low.height=Math.ceil(h/CH);
+ // cetakan huruf dibuat sekali saja agar ringan di HP
+ const m=mask.getContext('2d'),word='tulipleafstempaperbowwax';
+ m.setTransform(d,0,0,d,0,0);m.font='bold 5.4px monospace';m.textBaseline='top';
+ for(let j=0;j<low.height;j++)for(let i=0;i<low.width;i++){
+  m.fillStyle='rgba(255,255,255,.62)';m.fillRect(i*CW,j*CH,CW-.5,CH-.5);
+  m.fillStyle='#fff';m.fillText(word[(i+j*7)%word.length],i*CW+.4,j*CH);
+ }
+}
+function view(p){
+ const[x,y,z]=p,py=y-135,X=x*cam.cy-z*cam.sy,Z=x*cam.sy+z*cam.cy;
+ return[X,py*cam.cp+Z*cam.sp,Z*cam.cp-py*cam.sp];
+}
+function project(v){const s=850/(850+v[2])*k;return[w/2+v[0]*s,h*.47-v[1]*s,s]}
+// setiap bidang diberi cahaya sesuai arah permukaannya
+function face(pts,col,bias=0){
+ const v=pts.map(view),n=norm(cross(add(v[2],v[0],-1),add(v[v.length-1],v[1],-1)));
+ if(n[2]>0){n[0]*=-1;n[1]*=-1;n[2]*=-1}
+ const diff=Math.max(0,n[0]*-.45+n[1]*.6+n[2]*-.66),spec=Math.pow(diff,14)*45;
+ const fill=`rgb(${col.map(q=>clamp(q*(.52+.72*diff)+spec,0,255)|0)})`;
+ faces.push({p:v.map(project),z:v.reduce((s,q)=>s+q[2],0)/v.length+bias,fill});
+}
+function surface(nu,nv,fn,col,bias){
+ const g=[];for(let i=0;i<=nu;i++){g[i]=[];for(let j=0;j<=nv;j++)g[i][j]=fn(i/nu,j/nv*2-1)}
+ for(let i=0;i<nu;i++)for(let j=0;j<nv;j++)face([g[i][j],g[i+1][j],g[i+1][j+1],g[i][j+1]],typeof col==='function'?col(i/nu):col,bias);
+}
+const bez=(a,b,d,t)=>a.map((q,i)=>(1-t)*(1-t)*q+2*(1-t)*t*b[i]+t*t*d[i]);
+function tube(pts,r,col){
+ const ring=(p,a)=>[p[0]+Math.cos(a)*r,p[1],p[2]+Math.sin(a)*r];
+ for(let i=0;i<pts.length-1;i++)for(let j=0;j<5;j++){
+  const a=j*1.2566,b=a+1.2566;
+  face([ring(pts[i],a),ring(pts[i+1],a),ring(pts[i+1],b),ring(pts[i],b)],col,120);
+ }
+}
+function leaf(base,angle,amount,len){
+ if(amount<=0)return;
+ const dx=Math.cos(angle),dz=Math.sin(angle);
+ surface(8,2,(u,v)=>{
+  const l=len*amount,wide=Math.sin(Math.PI*Math.pow(u,.8))*11*amount;
+  return[base[0]+dx*u*l*.75-dz*v*wide,base[1]+(u*1.1-u*u*.5)*l+Math.abs(v)*wide*.45,base[2]+dz*u*l*.75+dx*v*wide];
+ },[68,126,82],100);
+}
+function tulip(f,head,up,bloom,time){
+ const side=norm(cross(up,[0,0,1])),front=cross(side,up),s=f.size*(.3+.7*bloom),open=ease(bloom);
+ for(let layer=0;layer<2;layer++)for(let n=0;n<3;n++){
+  const a0=n*2.0944+layer*1.0472+f.phase+Math.sin(time*.0006+f.phase)*.05,outer=layer?1.09:.91;
+  surface(5,4,(u,v)=>{
+   const a=a0+v*1.08*Math.sqrt(Math.max(0,1-Math.pow(u,3)*.97));
+   const r=s*outer*(.14+.66*Math.sin(u*2.35)+open*u*u*u*(layer?.38:.12))*(.62+.38*open)*(1-.07*v*v);
+   const y=s*u*(1.72-.12*open)*(layer?.95:1.04);
+   return add(add(add(head,up,y),side,Math.cos(a)*r),front,Math.sin(a)*r);
+  },u=>f.color.map(q=>Math.min(255,q*(layer?1:.82)*(.5+.72*u))),layer?-1:0);
+ }
+}
+function wrap(){
+ const P=(u,a,e=0)=>{const b=Math.max(0,Math.sin(a)),top=75+b*205+Math.abs(Math.cos(a))*150+Math.cos(a*7)*6,r=19+u*145+e;
+  return[Math.cos(a)*r,-8+u*(top+8),Math.sin(a)*r*.42+b*u*25]};
+ surface(14,36,(u,v)=>P(u,v*Math.PI),u=>u>.9?[180,176,182]:[92,90,100],260);
+ surface(2,24,(u,v)=>P(.02+u*.11,v*Math.PI,4),[226,118,150],-14);
+ const knot=P(.08,-Math.PI/2,9);
+ for(const d of[-1,1]){
+  surface(8,1,(u,v)=>[knot[0]+d*u*22+v*5,knot[1]-u*85,knot[2]-4],[216,112,146],-20);
+  surface(14,1,(u,v)=>{const t=u*Math.PI*2;return[knot[0]+d*(1-Math.cos(t))*19,knot[1]+Math.sin(t)*13+v*5,knot[2]-6]},[238,142,174],-24);
+ }
+}
+function blossom(p,n){
+ for(let f=0;f<3;f++){
+  const q=[p[0]+Math.cos(f*2.1+n)*11,p[1]+Math.sin(f*2.1+n)*11,p[2]-f*2];
+  for(let i=0;i<5;i++){const a=i*1.2566+f;
+   surface(4,2,(u,v)=>{const r=u*12,t=a+v*.62*Math.sin(Math.PI*Math.min(u*.85,1));return[q[0]+Math.cos(t)*r,q[1]+Math.sin(t)*r,q[2]-u*u*5]},[244,240,232],-3);}
+  face([[q[0]-3,q[1],q[2]-6],[q[0],q[1]+3,q[2]-6],[q[0]+3,q[1],q[2]-6],[q[0],q[1]-3,q[2]-6]],[220,190,90],-8);
+ }
+}
+function draw(time){
+ const yaw=userYaw+Math.sin(spin*.0005)*.28;
+ cam={cy:Math.cos(yaw),sy:Math.sin(yaw),cp:Math.cos(userPitch),sp:Math.sin(userPitch)};
+ faces=[];let count=0;
+ wrap();
+ flowers.forEach((f,i)=>{
+  const local=(elapsed/1000-f.delay)/3,g=ease(local);if(g<=.02)return;
+  const sway=Math.sin(time*.00075+f.phase)*4*g;
+  const base=[f.x*.07,0,f.z*.07],end=[f.x*g+sway,f.y*g,f.z*g],mid=[f.x*g*.16,f.y*g*.62,f.z*g*.16];
+  const pts=Array.from({length:11},(_,j)=>bez(base,mid,end,j/10));
+  tube(pts,2.3,[82,134,88]);
+  tube([base,[-f.x*.22,-92+(i%3)*8,-22]],2.3,[66,108,72]);
+  const a=Math.atan2(f.z,f.x);
+  if(i%2===0)leaf(pts[3],a+.5,smooth((local-.22)*2),95);
+  if(i%3===0)leaf(pts[5],a-1.1,smooth((local-.38)*2),75);
+  const bloom=smooth((local-.72)/.28);if(bloom>.98)count++;
+  if(bloom>0)tulip(f,end,norm(add(end,mid,-1)),bloom,time);
+ });
+ blossoms.forEach((p,i)=>{if(elapsed>2500+i*350)blossom(p,i)});
+ faces.sort((a,b)=>b.z-a.z);
+ g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,low.width,low.height);g.setTransform(1/CW,0,0,1/CH,0,0);g.lineWidth=1.5;g.lineJoin='round';
+ for(const q of faces){
+  g.beginPath();q.p.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();
+  g.fillStyle=g.strokeStyle=q.fill;g.fill();g.stroke();
+ }
+ const t=elapsed/1000-8;
+ if(t>0)for(let i=0;i<28;i++){
+  const age=t-i*.45;if(age<0)continue;
+  const n=age%9,f=flowers[i%15],p=project(view([f.x+Math.sin(n*1.6+i)*24+n*(i%2?7:-7),f.y+30-n*48,f.z-30]));
+  g.save();g.translate(p[0],p[1]);g.rotate(n*1.8+i);g.globalAlpha=Math.min(1,n*2,(9-n)/2);
+  g.fillStyle=`rgb(${f.color})`;g.beginPath();g.ellipse(0,0,9*p[2],5*p[2]*(.35+.65*Math.abs(Math.cos(n*3+i))),0,0,7);g.fill();g.restore();
+ }
+ const s0=elapsed/1000-8.8;
+ if(s0>0){
+  g.setTransform(1,0,0,1,0,0);
+  for(let i=0;i<30;i++){
+   const q=s0/1.3+i*.618,n=Math.floor(q),a=Math.sin((q-n)*Math.PI)**3,r=m=>{const v=Math.sin(i*91.7+n*47.3+m)*43758.5;return v-Math.floor(v)},f=flowers[i%15];
+   const p=project(view([f.x+(r(1)-.5)*60,f.y+10+r(2)*60,f.z-45])),x=Math.round(p[0]/CW),y=Math.round(p[1]/CH),len=1+Math.round(a*2);
+   g.globalAlpha=a;g.fillStyle=i%3?'#fff':'#ffe58a';g.fillRect(x-len,y,len*2+1,1);g.fillRect(x,y-len,1,len*2+1);
+  }
+  g.globalAlpha=1;
+ }
+ // pesan diketik huruf demi huruf
+ $('#msg').textContent=MSG;
+ $('#msg').classList.toggle('show',elapsed>8000);
+ c.clearRect(0,0,w,h);c.imageSmoothingEnabled=false;
+ c.drawImage(low,0,0,low.width*CW,low.height*CH);
+ c.globalCompositeOperation='destination-in';c.drawImage(mask,0,0,w,h);
+ c.globalCompositeOperation='source-over';
+ if(elapsed>8000){
+  tag=tag||makeTag();
+  const p=project(view([-12,118,-80]));
+  c.globalAlpha=smooth((elapsed-8000)/2800);c.drawImage(tag.img,(w-tag.W)/2,p[1]-tag.H/2,tag.W,tag.H);c.globalAlpha=1;
+ }
+ const pct=clamp(elapsed/13000);
+ $('#stats').textContent=`${count===15?'bouquet in full bloom':'growing tulips'} · ${count} / 15 tulips · geser untuk memutar`;
+ $('#progress').style.width=pct*100+'%';
+ $('#state').textContent=count===15?'● IN BLOOM':'● GROWING';
+}
+let started=false;
+$('#start').onclick=e=>{
+ if(started)return;started=true;elapsed=spin=0;
+ const box=$('#start').getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2;
+ for(let i=0;i<46;i++){
+  const el=document.createElement('span'),an=i*2.39996,r=60+Math.random()*130;
+  el.className='bit';el.textContent=['♥','l','o','v','e','✦'][i%6];el.style.cssText=`left:${x}px;top:${y}px;color:${palette[i%palette.length]}`;document.body.append(el);
+  el.animate([{transform:'translate(0,0) scale(.4)',opacity:1},{transform:`translate(${Math.cos(an)*r}px,${Math.sin(an)*r}px) scale(1.7) rotate(${an}rad)`,opacity:0}],{duration:900+Math.random()*600,easing:'cubic-bezier(.15,.7,.3,1)'}).onfinish=()=>el.remove();
+ }
+ $('#start').animate([{scale:1},{scale:.82},{scale:1.3}],{duration:600,easing:'ease-out',fill:'forwards'});
+ $('#intro').classList.add('go');
+};
+// gambar teks pembuka, lalu gambar ulang setelah font termuat
+intro();
+const font=$('link[rel=stylesheet]'),redraw=()=>document.fonts.load("40px 'Great Vibes'").then(()=>{tag=null;intro()}).catch(()=>{});
+font.onload=redraw;redraw();
+function tick(t){
+ if(!started){last=t;requestAnimationFrame(tick);return}
+ const dt=last?Math.min(t-last,50):0;last=t;
+ if(!paused){elapsed+=dt;if(!drag)spin+=dt}
+ draw(spin);requestAnimationFrame(tick);
+}
+canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)};
+canvas.onpointermove=e=>{if(!drag)return;userYaw+=(e.clientX-drag[0])*.009;userPitch=clamp(userPitch+(e.clientY-drag[1])*.005,-.15,.85);drag=[e.clientX,e.clientY]};
+canvas.onpointerup=canvas.onpointercancel=()=>drag=null;
+$('#toggle').onclick=()=>{paused=!paused;$('#toggle').textContent=paused?'▶ Lanjut':'Ⅱ Jeda'};
+$('#again').onclick=()=>{elapsed=spin=userYaw=0;userPitch=.08;paused=false;$('#toggle').textContent='Ⅱ Jeda'};
+addEventListener('resize',setup);setup();requestAnimationFrame(tick);
+</script>
+</body></html>
